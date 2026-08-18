@@ -23,6 +23,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
+private const val TAG = "AccountingFloat"
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
@@ -37,6 +39,10 @@ class MainActivity : AppCompatActivity() {
         if (perms[Manifest.permission.RECEIVE_SMS] == true) {
             Toast.makeText(this, "短信监听已开启", Toast.LENGTH_SHORT).show()
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            perms[Manifest.permission.POST_NOTIFICATIONS] != true) {
+            Log.w(TAG, "未获得通知权限，前台服务通知可能无法显示")
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -50,6 +56,10 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             allowFileAccess = true
             allowContentAccess = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+                allowFileAccessFromFileURLs = true
+                allowUniversalAccessFromFileURLs = true
+            }
             cacheMode = WebSettings.LOAD_DEFAULT
         }
         webView.webChromeClient = WebChromeClient()
@@ -59,6 +69,20 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 return false
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: android.webkit.WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                Log.e(TAG, "WebView error: ${error?.description}")
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                Log.d(TAG, "WebView page finished: $url")
             }
         }
         webView.addJavascriptInterface(WebAppInterface(this), "AndroidBridge")
@@ -70,11 +94,11 @@ class MainActivity : AppCompatActivity() {
         if (!Settings.canDrawOverlays(this)) {
             requestOverlayPermission()
         } else {
-            startFloatingService()
+            startFloatingServiceSafe()
         }
 
-        // 请求短信权限
-        requestSmsPermission()
+        // 请求必要权限
+        requestEssentialPermissions()
 
         // 处理从通知/悬浮窗跳转来的意图
         handleIntent(intent)
@@ -109,52 +133,44 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkOverlayAndStart() {
         if (Settings.canDrawOverlays(this)) {
-            startFloatingService()
+            startFloatingServiceSafe()
         } else {
             Toast.makeText(this, "未获得悬浮窗权限", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun startFloatingService() {
-        val intent = Intent(this, FloatingService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+    private fun startFloatingServiceSafe() {
+        try {
+            val intent = Intent(this, FloatingService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "启动悬浮窗服务失败", e)
+            Toast.makeText(this, "悬浮窗服务启动失败：${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun requestSmsPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            when {
-                ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) ==
-                        PackageManager.PERMISSION_GRANTED -> {
-                    // 静态 SmsReceiver 已在 Manifest 注册，无需动态注册
-                }
-                shouldShowRequestPermissionRationale(Manifest.permission.RECEIVE_SMS) -> {
-                    AlertDialog.Builder(this)
-                        .setTitle("短信权限")
-                        .setMessage("需要短信权限来自动识别银行扣款短信并记账。")
-                        .setPositiveButton("同意") { _, _ ->
-                            smsPermissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.RECEIVE_SMS,
-                                    Manifest.permission.READ_SMS
-                                )
-                            )
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                }
-                else -> {
-                    smsPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.RECEIVE_SMS,
-                            Manifest.permission.READ_SMS
-                        )
-                    )
-                }
-            }
+    private fun startFloatingService() {
+        startFloatingServiceSafe()
+    }
+
+    private fun requestEssentialPermissions() {
+        val permissions = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        permissions.add(Manifest.permission.RECEIVE_SMS)
+        permissions.add(Manifest.permission.READ_SMS)
+
+        val toRequest = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }.toTypedArray()
+
+        if (toRequest.isNotEmpty()) {
+            smsPermissionLauncher.launch(toRequest)
         }
     }
 
@@ -202,11 +218,9 @@ class MainActivity : AppCompatActivity() {
                 .edit()
                 .putString("accounting_state", json)
                 .apply()
-            // 尝试解析余额并更新悬浮窗
             try {
                 val obj = JSONObject(json)
                 val budget = obj.optDouble("budget", 0.0)
-                val subway = obj.optDouble("subwayCost", 4.0)
                 val today = obj.optString("lastSubwayDate", "")
                 val expenses = obj.optJSONArray("expenses")
                 var spent = 0.0
@@ -245,3 +259,4 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
