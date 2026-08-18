@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#6366f1">
+  <title>悬浮记账本</title>
+  <style>
+    :root {
+      --primary: #6366f1;
+      --primary-dark: #4f46e5;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --text-secondary: #64748b;
+      --border: #e2e8f0;
+      --shadow: 0 10px 40px rgba(0,0,0,0.12);
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+    body { position: relative; }
+
+    /* 背景装饰 */
+    .bg-decoration { position: fixed; top: -50%; left: -50%; width: 200%; height: 200%; background: radial-gradient(circle at 70% 30%, rgba(99,102,241,0.08) 0%, transparent 50%), radial-gradient(circle at 30% 70%, rgba(34,197,94,0.06) 0%, transparent 45%); pointer-events: none; z-index: 0; }
+
+    /* 悬浮按钮 */
+    .fab { position: fixed; right: 18px; bottom: 90px; width: 58px; height: 58px; border-radius: 50%; background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: #fff; border: none; box-shadow: 0 6px 20px rgba(99,102,241,0.35); display: flex; align-items: center; justify-content: center; font-size: 26px; cursor: pointer; z-index: 1000; transition: transform .25s cubic-bezier(.34,1.56,.64,1), box-shadow .25s; }
+    .fab:active { transform: scale(0.92); }
+    .fab.pulse { animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{box-shadow:0 6px 20px rgba(99,102,241,.35)} 50%{box-shadow:0 6px 28px rgba(99,102,241,.6)} }
+    .fab-badge { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 6px; background: var(--danger); color: #fff; border-radius: 11px; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; opacity: 0; transform: scale(0); transition: .2s; }
+    .fab-badge.show { opacity: 1; transform: scale(1); }
+
+    /* 悬浮余额胶囊 */
+    .balance-pill { position: fixed; left: 16px; right: 86px; bottom: 94px; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); border-radius: 28px; padding: 10px 16px; box-shadow: var(--shadow); display: flex; align-items: center; justify-content: space-between; z-index: 999; transition: transform .3s, opacity .3s; }
+    .balance-pill.hidden { transform: translateY(120px); opacity: 0; pointer-events: none; }
+    .balance-pill .info { display: flex; flex-direction: column; }
+    .balance-pill .label { font-size: 12px; color: var(--text-secondary); }
+    .balance-pill .amount { font-size: 18px; font-weight: 800; color: var(--text); }
+    .balance-pill .amount.danger { color: var(--danger); }
+    .balance-pill .amount.warning { color: var(--warning); }
+    .balance-pill .ring { width: 36px; height: 36px; border-radius: 50%; background: conic-gradient(var(--success) 0deg, var(--success) var(--deg), #e2e8f0 var(--deg), #e2e8f0 360deg); display: flex; align-items: center; justify-content: center; }
+    .balance-pill .ring::after { content: ""; width: 28px; height: 28px; border-radius: 50%; background: #fff; }
+
+    /* 主面板 */
+    .overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.35); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 1001; }
+    .overlay.show { opacity: 1; pointer-events: auto; }
+    .panel { position: fixed; left: 0; right: 0; bottom: 0; max-height: 88vh; min-height: 420px; background: var(--card); border-radius: 24px 24px 0 0; box-shadow: var(--shadow); transform: translateY(110%); transition: transform .35s cubic-bezier(.32,.72,0,1); z-index: 1002; display: flex; flex-direction: column; }
+    .panel.show { transform: translateY(0); }
+    .panel-header { padding: 16px 20px 8px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+    .panel-title { font-size: 18px; font-weight: 800; }
+    .panel-close { width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--bg); color: var(--text-secondary); font-size: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+
+    /* 标签栏 */
+    .tabs { display: flex; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab { flex: 0 0 auto; padding: 8px 14px; border-radius: 20px; border: none; background: transparent; color: var(--text-secondary); font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .tab.active { background: rgba(99,102,241,0.1); color: var(--primary); }
+
+    /* 内容区 */
+    .panel-body { flex: 1; overflow-y: auto; padding: 16px 16px 100px; }
+    .section { display: none; }
+    .section.active { display: block; animation: fadeIn .25s; }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+    /* 卡片 */
+    .card { background: var(--card); border-radius: 18px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 12px rgba(0,0,0,0.04); border: 1px solid var(--border); }
+    .card-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+
+    /* 今日概览 */
+    .today-summary { text-align: center; padding: 22px 16px; background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: #fff; border-radius: 20px; margin-bottom: 16px; }
+    .today-summary .label { font-size: 13px; opacity: 0.9; margin-bottom: 6px; }
+    .today-summary .big { font-size: 42px; font-weight: 900; margin-bottom: 4px; }
+    .today-summary .sub { font-size: 13px; opacity: 0.85; }
+    .summary-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+    .summary-item { background: var(--card); border-radius: 16px; padding: 14px 8px; text-align: center; border: 1px solid var(--border); }
+    .summary-item .num { font-size: 18px; font-weight: 800; }
+    .summary-item .num.danger { color: var(--danger); }
+    .summary-item .num.success { color: var(--success); }
+    .summary-item .txt { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+
+    /* 进度条 */
+    .progress-wrap { margin: 10px 0; }
+    .progress-bar { height: 10px; border-radius: 5px; background: #e2e8f0; overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 5px; transition: width .4s, background .4s; }
+
+    /* 表单 */
+    .form-row { margin-bottom: 14px; }
+    .form-label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; font-weight: 600; }
+    .form-input, .form-select, .form-textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 15px; background: #fff; color: var(--text); outline: none; transition: border .2s; }
+    .form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--primary); }
+    .form-textarea { min-height: 90px; resize: none; font-family: inherit; }
+    .btn { width: 100%; padding: 14px; border-radius: 14px; border: none; background: var(--primary); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; transition: background .2s, transform .1s; }
+    .btn:active { transform: scale(0.98); }
+    .btn.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
+    .btn.danger { background: var(--danger); }
+    .btn.success { background: var(--success); }
+    .btn-row { display: flex; gap: 10px; }
+    .btn-row .btn { flex: 1; }
+
+    /* 列表 */
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .item { display: flex; align-items: center; justify-content: space-between; padding: 14px; background: var(--card); border-radius: 16px; border: 1px solid var(--border); }
+    .item-left { display: flex; align-items: center; gap: 12px; }
+    .item-icon { width: 42px; height: 42px; border-radius: 12px; background: rgba(99,102,241,0.1); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+    .item-icon.subway { background: rgba(34,197,94,0.1); color: var(--success); }
+    .item-icon.auto { background: rgba(245,158,11,0.1); color: var(--warning); }
+    .item-info .name { font-size: 15px; font-weight: 700; }
+    .item-info .meta { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+    .item-right { text-align: right; }
+    .item-amount { font-size: 17px; font-weight: 800; color: var(--danger); }
+    .item-amount.income { color: var(--success); }
+    .item-actions { display: flex; gap: 6px; margin-top: 6px; }
+    .item-actions button { padding: 4px 10px; border-radius: 8px; border: none; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .item-actions .edit { background: var(--bg); color: var(--text); }
+    .item-actions .del { background: rgba(239,68,68,0.1); color: var(--danger); }
+
+    /* 空状态 */
+    .empty { text-align: center; padding: 40px 20px; color: var(--text-secondary); }
+    .empty .icon { font-size: 48px; margin-bottom: 10px; opacity: 0.5; }
+
+    /* 提醒横幅 */
+    .alert-banner { padding: 12px 14px; border-radius: 14px; margin-bottom: 14px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+    .alert-banner.warning { background: rgba(245,158,11,0.12); color: #b45309; }
+    .alert-banner.danger { background: rgba(239,68,68,0.12); color: #b91c1c; }
+    .alert-banner.success { background: rgba(34,197,94,0.12); color: #15803d; }
+
+    /* 设置项 */
+    .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--border); }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-info .s-label { font-size: 15px; font-weight: 700; }
+    .setting-info .s-desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+    .switch { width: 50px; height: 28px; border-radius: 14px; background: #cbd5e1; position: relative; cursor: pointer; transition: background .2s; }
+    .switch.on { background: var(--primary); }
+    .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    .switch.on::after { transform: translateX(22px); }
+
+    /* 历史结算 */
+    .history-item { display: flex; align-items: center; justify-content: space-between; padding: 14px; background: var(--card); border-radius: 16px; border: 1px solid var(--border); margin-bottom: 10px; }
+    .history-item .date { font-size: 14px; font-weight: 700; }
+    .history-item .summary { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+    .history-item .save { font-size: 16px; font-weight: 800; color: var(--success); }
+    .history-item .save.negative { color: var(--danger); }
+
+    /* 浮动提示 */
+    .toast { position: fixed; top: 16px; left: 16px; right: 16px; padding: 14px 16px; border-radius: 14px; color: #fff; font-weight: 600; font-size: 14px; box-shadow: var(--shadow); transform: translateY(-120%); transition: transform .35s cubic-bezier(.32,.72,0,1); z-index: 2000; }
+    .toast.show { transform: translateY(0); }
+    .toast.success { background: var(--success); }
+    .toast.warning { background: var(--warning); }
+    .toast.danger { background: var(--danger); }
+
+    /* 提示说明 */
+    .help-text { font-size: 12px; color: var(--text-secondary); line-height: 1.6; margin-top: 8px; }
+
+    /* 日期选择 */
+    input[type="date"] { font-family: inherit; }
+
+    /* 隐藏底部安全区 */
+    .safe-bottom { height: env(safe-area-inset-bottom, 20px); }
+
+    /* Android 原生悬浮窗模式下隐藏网页悬浮按钮 */
+    body.android-mode .fab,
+    body.android-mode .balance-pill { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="bg-decoration"></div>
+
+  <!-- 悬浮余额胶囊 -->
+  <div class="balance-pill" id="balancePill">
+    <div class="info">
+      <span class="label">今日可用余额</span>
+      <span class="amount" id="pillAmount">¥0.00</span>
+    </div>
+    <div class="ring" id="pillRing" style="--deg: 360deg;"></div>
+  </div>
+
+  <!-- 悬浮按钮 -->
+  <button class="fab" id="fabBtn" aria-label="打开记账本">
+    <span>💰</span>
+    <span class="fab-badge" id="fabBadge">!</span>
+  </button>
+
+  <!-- 遮罩 -->
+  <div class="overlay" id="overlay"></div>
+
+  <!-- 主面板 -->
+  <div class="panel" id="panel">
+    <div class="panel-header">
+      <div class="panel-title">📒 悬浮记账本</div>
+      <button class="panel-close" id="panelClose">✕</button>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="overview">今日</button>
+      <button class="tab" data-tab="expense">记账</button>
+      <button class="tab" data-tab="budget">预算</button>
+      <button class="tab" data-tab="sms">短信</button>
+      <button class="tab" data-tab="settle">结算</button>
+      <button class="tab" data-tab="history">历史</button>
+    </div>
+    <div class="panel-body" id="panelBody">
+      <!-- 今日概览 -->
+      <div class="section active" id="overview">
+        <div class="today-summary">
+          <div class="label">今日剩余可用额度</div>
+          <div class="big" id="todayRemain">¥0.00</div>
+          <div class="sub" id="todaySub">预算 ¥0 · 已花 ¥0 · 固定 ¥4</div>
+        </div>
+        <div id="overviewAlert"></div>
+        <div class="summary-grid">
+          <div class="summary-item">
+            <div class="num" id="summaryBudget">¥0</div>
+            <div class="txt">今日预算</div>
+          </div>
+          <div class="summary-item">
+            <div class="num danger" id="summarySpent">¥0</div>
+            <div class="txt">今日支出</div>
+          </div>
+          <div class="summary-item">
+            <div class="num success" id="summaryFixed">¥4</div>
+            <div class="txt">固定地铁</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">📊 预算消耗进度</div>
+          <div class="progress-wrap">
+            <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%; background:var(--success)"></div></div>
+          </div>
+          <div class="help-text">绿色：安全 &nbsp; 橙色：警惕 &nbsp; 红色：超支</div>
+        </div>
+        <div class="card">
+          <div class="card-title">🕒 今日明细</div>
+          <div class="list" id="todayList"></div>
+        </div>
+      </div>
+
+      <!-- 记账 -->
+      <div class="section" id="expense">
+        <div class="card">
+          <div class="card-title">➕ 记一笔</div>
+          <div class="form-row">
+            <label class="form-label">金额（元）</label>
+            <input type="number" class="form-input" id="expAmount" placeholder="0.00" step="0.01">
+          </div>
+          <div class="form-row">
+            <label class="form-label">分类</label>
+            <select class="form-select" id="expCategory">
+              <option value="餐饮">🍜 餐饮</option>
+              <option value="交通">🚇 交通</option>
+              <option value="购物">🛒 购物</option>
+              <option value="娱乐">🎮 娱乐</option>
+              <option value="日用">🧻 日用</option>
+              <option value="其他">📦 其他</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="form-label">备注</label>
+            <input type="text" class="form-input" id="expNote" placeholder=" optional：买了什么？">
+          </div>
+          <div class="form-row">
+            <label class="form-label">日期</label>
+            <input type="date" class="form-input" id="expDate">
+          </div>
+          <button class="btn" id="addExpenseBtn">保存记账</button>
+        </div>
+        <div class="card">
+          <div class="card-title">📝 近期记账</div>
+          <div class="list" id="expenseList"></div>
+        </div>
+      </div>
+
+      <!-- 预算 -->
+      <div class="section" id="budget">
+        <div class="card">
+          <div class="card-title">💳 每日花销额度</div>
+          <div class="form-row">
+            <label class="form-label">每日预算（元）</label>
+            <input type="number" class="form-input" id="dailyBudget" placeholder="例如：100" step="1">
+          </div>
+          <div class="form-row">
+            <label class="form-label">地铁固定支出（元/天）</label>
+            <input type="number" class="form-input" id="subwayCost" value="4" step="0.1">
+          </div>
+          <button class="btn" id="saveBudgetBtn">保存预算设置</button>
+        </div>
+        <div class="card">
+          <div class="card-title">🔔 实时提醒阈值</div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="s-label">余额不足提醒</div>
+              <div class="s-desc">当今日剩余低于 20% 时提醒</div>
+            </div>
+            <div class="switch on" id="alertLow"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="s-label">超支提醒</div>
+              <div class="s-desc">支出超过每日预算时提醒</div>
+            </div>
+            <div class="switch on" id="alertOver"></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="s-label">每笔消费提醒</div>
+              <div class="s-desc">新增支出后播报剩余余额</div>
+            </div>
+            <div class="switch on" id="alertEach"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 短信 -->
+      <div class="section" id="sms">
+        <div class="card">
+          <div class="card-title">📩 短信自动记账</div>
+          <div class="form-row">
+            <label class="form-label">粘贴银行扣款短信</label>
+            <textarea class="form-textarea" id="smsText" placeholder="例如：【招商银行】您尾号1234的账户于08月18日10:30支出人民币35.00元，余额1234.56元。"></textarea>
+          </div>
+          <button class="btn" id="parseSmsBtn">识别并记账</button>
+          <div class="help-text">支持识别常见银行短信中的支出金额、余额、时间等字段。识别失败时可手动记账。</div>
+        </div>
+        <div class="card">
+          <div class="card-title">🤖 识别规则说明</div>
+          <div class="help-text">
+            1. 自动查找“支出/消费/扣款/转入/转出”等关键词。<br>
+            2. 提取人民币/¥/RMB 后面的金额数字。<br>
+            3. 如果短信无分类，默认归入“其他”。<br>
+            4. 支持连续识别多条短信。
+          </div>
+        </div>
+      </div>
+
+      <!-- 结算 -->
+      <div class="section" id="settle">
+        <div class="card">
+          <div class="card-title">✅ 每日结算</div>
+          <div class="today-summary" style="background:linear-gradient(135deg,#22c55e,#16a34a)">
+            <div class="label">今日预计结余</div>
+            <div class="big" id="settleAmount">¥0.00</div>
+            <div class="sub" id="settleSub">预算 - 支出 = 结余</div>
+          </div>
+          <div class="form-row">
+            <label class="form-label">结算日期</label>
+            <input type="date" class="form-input" id="settleDate">
+          </div>
+          <div class="form-row">
+            <label class="form-label">结余备注（可选）</label>
+            <input type="text" class="form-input" id="settleNote" placeholder="例如：今天省下了奶茶钱">
+          </div>
+          <button class="btn success" id="doSettleBtn">确认结算并记录</button>
+          <div class="help-text">结算会将当日剩余余额写入“历史结余”，便于月底复盘。</div>
+        </div>
+      </div>
+
+      <!-- 历史 -->
+      <div class="section" id="history">
+        <div class="card">
+          <div class="card-title">📅 历史结算</div>
+          <div id="historyList"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">📈 消费统计</div>
+          <div class="summary-grid" id="statGrid">
+            <div class="summary-item"><div class="num" id="statTotalDay">0</div><div class="txt">记账天数</div></div>
+            <div class="summary-item"><div class="num danger" id="statTotalSpend">¥0</div><div class="txt">累计支出</div></div>
+            <div class="summary-item"><div class="num success" id="statTotalSave">¥0</div><div class="txt">累计结余</div></div>
+          </div>
+        </div>
+        <button class="btn secondary" id="exportBtn">导出 JSON 备份</button>
+        <button class="btn secondary" style="margin-top:10px" id="importBtn">导入 JSON 备份</button>
+        <input type="file" id="importFile" accept=".json" style="display:none">
+      </div>
+    </div>
+    <div class="safe-bottom"></div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ================= 数据层 =================
+    const DEFAULT_BUDGET = 100;
+    const DEFAULT_SUBWAY = 4;
+    const FIXED_CATEGORIES = { subway: '🚇 地铁固定' };
+
+    const STORAGE_KEY = 'float_accounting_v1';
+    const isAndroid = typeof AndroidBridge !== 'undefined' && AndroidBridge;
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        // Android WebView 通过 JSBridge 读取原生持久化数据
+        if (isAndroid) {
+          const raw = AndroidBridge.loadData();
+          if (raw && raw !== '{}') return JSON.parse(raw);
+        }
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) { console.error(e); }
+      return {
+        budget: DEFAULT_BUDGET,
+        subwayCost: DEFAULT_SUBWAY,
+        expenses: [],
+        settlements: [],
+        settings: {
+          alertLow: true,
+          alertOver: true,
+          alertEach: true
+        },
+        lastSubwayDate: null
+      };
+    }
+
+    function saveState() {
+      const json = JSON.stringify(state);
+      try {
+        localStorage.setItem(STORAGE_KEY, json);
+      } catch (e) { console.error(e); }
+      // 同步给 Android 原生层，用于更新桌面悬浮窗
+      if (isAndroid) {
+        try { AndroidBridge.saveData(json); } catch (e) { console.error(e); }
+      }
+    }
+
+    // Android 原生收到银行短信后调用此方法
+    window.receiveSmsFromAndroid = function(payload) {
+      const body = (payload && payload.body) ? payload.body : payload;
+      if (!body) return;
+      const result = parseBankSms(body);
+      if (!result.amount) {
+        if (isAndroid) AndroidBridge.showToast('未识别到银行扣款金额');
+        return;
+      }
+      addExpense({
+        amount: result.amount,
+        category: result.category || '其他',
+        note: result.note || '短信自动记账',
+        date: result.date || todayStr(),
+        type: 'auto'
+      });
+      if (isAndroid) AndroidBridge.showToast(`自动记账：${formatMoney(result.amount)}`);
+    };
+
+    function todayStr(d = new Date()) {
+      const off = d.getTimezoneOffset() * 60000;
+      return new Date(d - off).toISOString().slice(0, 10);
+    }
+
+    function ensureSubwayForToday() {
+      const today = todayStr();
+      if (state.lastSubwayDate === today) return;
+      state.expenses.push({
+        id: 'sub_' + Date.now(),
+        amount: Number(state.subwayCost || DEFAULT_SUBWAY),
+        category: '交通',
+        note: FIXED_CATEGORIES.subway,
+        date: today,
+        type: 'fixed',
+        createdAt: Date.now()
+      });
+      state.lastSubwayDate = today;
+      saveState();
+    }
+
+    // ================= UI 控制 =================
+    const fabBtn = document.getElementById('fabBtn');
+    const fabBadge = document.getElementById('fabBadge');
+    const balancePill = document.getElementById('balancePill');
+    const overlay = document.getElementById('overlay');
+    const panel = document.getElementById('panel');
+    const panelClose = document.getElementById('panelClose');
+    const tabs = document.querySelectorAll('.tab');
+    const sections = document.querySelectorAll('.section');
+    const toast = document.getElementById('toast');
+
+    function openPanel() {
+      overlay.classList.add('show');
+      panel.classList.add('show');
+      balancePill.classList.add('hidden');
+      fabBtn.classList.remove('pulse');
+      renderAll();
+    }
+
+    function closePanel() {
+      overlay.classList.remove('show');
+      panel.classList.remove('show');
+      balancePill.classList.remove('hidden');
+    }
+
+    fabBtn.addEventListener('click', openPanel);
+    overlay.addEventListener('click', closePanel);
+    panelClose.addEventListener('click', closePanel);
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => t.classList.remove('active'));
+        sections.forEach(s => s.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.tab).classList.add('active');
+        renderAll();
+      });
+    });
+
+    function showToast(msg, type = 'success') {
+      toast.textContent = msg;
+      toast.className = 'toast ' + type;
+      requestAnimationFrame(() => toast.classList.add('show'));
+      setTimeout(() => toast.classList.remove('show'), 2600);
+    }
+
+    // ================= 核心计算 =================
+    function getDayStats(date) {
+      ensureSubwayForToday();
+      const list = state.expenses.filter(e => e.date === date);
+      const spent = list.reduce((s, e) => s + e.amount, 0);
+      const budget = Number(state.budget || 0);
+      const remain = budget - spent;
+      const fixed = list.filter(e => e.type === 'fixed').reduce((s, e) => s + e.amount, 0);
+      const percent = budget > 0 ? Math.min(100, Math.max(0, (spent / budget) * 100)) : 0;
+      return { list, spent, budget, remain, fixed, percent };
+    }
+
+    function formatMoney(n) {
+      return '¥' + Number(n || 0).toFixed(2);
+    }
+
+    function getCategoryIcon(cat) {
+      const map = { '餐饮':'🍜', '交通':'🚇', '购物':'🛒', '娱乐':'🎮', '日用':'🧻', '其他':'📦' };
+      return map[cat] || '💳';
+    }
+
+    // ================= 渲染 =================
+    function renderAll() {
+      renderPill();
+      renderOverview();
+      renderExpenseList();
+      renderBudgetTab();
+      renderHistory();
+    }
+
+    function renderPill() {
+      const today = todayStr();
+      const stats = getDayStats(today);
+      const pillAmount = document.getElementById('pillAmount');
+      const pillRing = document.getElementById('pillRing');
+      pillAmount.textContent = formatMoney(stats.remain);
+      pillAmount.className = 'amount' + (stats.remain < 0 ? ' danger' : stats.percent > 80 ? ' warning' : '');
+      const deg = (1 - Math.min(1, stats.percent / 100)) * 360;
+      pillRing.style.setProperty('--deg', deg + 'deg');
+      pillRing.style.background = `conic-gradient(${stats.remain < 0 ? 'var(--danger)' : stats.percent > 80 ? 'var(--warning)' : 'var(--success)'} 0deg, ${stats.remain < 0 ? 'var(--danger)' : stats.percent > 80 ? 'var(--warning)' : 'var(--success)'} ${deg}deg, #e2e8f0 ${deg}deg, #e2e8f0 360deg)`;
+      if (stats.remain < 0 || (stats.percent >= 80 && state.settings.alertLow)) {
+        fabBadge.classList.add('show');
+        fabBtn.classList.add('pulse');
+      } else {
+        fabBadge.classList.remove('show');
+        fabBtn.classList.remove('pulse');
+      }
+    }
+
+    function renderOverview() {
+      const today = todayStr();
+      const stats = getDayStats(today);
+      document.getElementById('todayRemain').textContent = formatMoney(stats.remain);
+      document.getElementById('todayRemain').style.color = stats.remain < 0 ? '#fecaca' : '#fff';
+      document.getElementById('todaySub').textContent = `预算 ${formatMoney(stats.budget)} · 已花 ${formatMoney(stats.spent)} · 固定 ${formatMoney(stats.fixed)}`;
+      document.getElementById('summaryBudget').textContent = formatMoney(stats.budget);
+      document.getElementById('summarySpent').textContent = formatMoney(stats.spent);
+      document.getElementById('summaryFixed').textContent = formatMoney(stats.fixed);
+      const fill = document.getElementById('progressFill');
+      fill.style.width = stats.percent + '%';
+      fill.style.background = stats.remain < 0 ? 'var(--danger)' : stats.percent > 80 ? 'var(--warning)' : 'var(--success)';
+
+      const alertBox = document.getElementById('overviewAlert');
+      if (stats.remain < 0) {
+        alertBox.innerHTML = `<div class="alert-banner danger">⚠️ 今日已超支 ${formatMoney(Math.abs(stats.remain))}，注意控制！</div>`;
+      } else if (stats.percent >= 80) {
+        alertBox.innerHTML = `<div class="alert-banner warning">🔔 今日预算已用 ${Math.round(stats.percent)}%，剩余 ${formatMoney(stats.remain)}</div>`;
+      } else {
+        alertBox.innerHTML = `<div class="alert-banner success">✅ 预算充足，今日还能花 ${formatMoney(stats.remain)}</div>`;
+      }
+
+      const listEl = document.getElementById('todayList');
+      if (!stats.list.length) {
+        listEl.innerHTML = `<div class="empty"><div class="icon">📝</div>今日暂无支出</div>`;
+        return;
+      }
+      listEl.innerHTML = stats.list.slice().sort((a,b) => b.createdAt - a.createdAt).map(item => `
+        <div class="item">
+          <div class="item-left">
+            <div class="item-icon ${item.type === 'fixed' ? 'subway' : item.type === 'auto' ? 'auto' : ''}">${item.type === 'fixed' ? '🚇' : item.type === 'auto' ? '🤖' : getCategoryIcon(item.category)}</div>
+            <div class="item-info">
+              <div class="name">${item.note || item.category} ${item.type === 'fixed' ? '<span style="font-size:11px;opacity:.7">(固定)</span>' : item.type === 'auto' ? '<span style="font-size:11px;opacity:.7">(自动)</span>' : ''}</div>
+              <div class="meta">${item.date} · ${item.category}</div>
+            </div>
+          </div>
+          <div class="item-right">
+            <div class="item-amount">-${formatMoney(item.amount).replace('¥','')}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderExpenseList() {
+      const listEl = document.getElementById('expenseList');
+      if (!state.expenses.length) {
+        listEl.innerHTML = `<div class="empty"><div class="icon">📒</div>还没有记账记录</div>`;
+        return;
+      }
+      listEl.innerHTML = state.expenses.slice().sort((a,b) => b.createdAt - a.createdAt).map(item => `
+        <div class="item" data-id="${item.id}">
+          <div class="item-left">
+            <div class="item-icon ${item.type === 'fixed' ? 'subway' : item.type === 'auto' ? 'auto' : ''}">${item.type === 'fixed' ? '🚇' : item.type === 'auto' ? '🤖' : getCategoryIcon(item.category)}</div>
+            <div class="item-info">
+              <div class="name">${item.note || item.category}</div>
+              <div class="meta">${item.date} · ${item.category}</div>
+            </div>
+          </div>
+          <div class="item-right">
+            <div class="item-amount">-${formatMoney(item.amount).replace('¥','')}</div>
+            <div class="item-actions">
+              <button class="edit" onclick="editExpense('${item.id}')">编辑</button>
+              <button class="del" onclick="deleteExpense('${item.id}')">删除</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderBudgetTab() {
+      document.getElementById('dailyBudget').value = state.budget || '';
+      document.getElementById('subwayCost').value = state.subwayCost;
+      setSwitch('alertLow', state.settings.alertLow);
+      setSwitch('alertOver', state.settings.alertOver);
+      setSwitch('alertEach', state.settings.alertEach);
+    }
+
+    function setSwitch(id, val) {
+      const el = document.getElementById(id);
+      el.classList.toggle('on', val);
+    }
+
+    function renderHistory() {
+      const historyList = document.getElementById('historyList');
+      if (!state.settlements.length) {
+        historyList.innerHTML = `<div class="empty"><div class="icon">📅</div>暂无结算记录</div>`;
+      } else {
+        historyList.innerHTML = state.settlements.slice().sort((a,b) => b.date.localeCompare(a.date)).map(s => {
+          const savedClass = s.saved >= 0 ? 'save' : 'save negative';
+          return `
+            <div class="history-item">
+              <div>
+                <div class="date">${s.date}</div>
+                <div class="summary">预算 ${formatMoney(s.budget)} · 支出 ${formatMoney(s.spent)}</div>
+              </div>
+              <div class="${savedClass}">${s.saved >= 0 ? '+' : ''}${formatMoney(s.saved).replace('¥','')}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const dates = [...new Set(state.expenses.map(e => e.date))];
+      const totalSpend = state.expenses.reduce((s, e) => s + e.amount, 0);
+      const totalSave = state.settlements.reduce((s, x) => s + x.saved, 0);
+      document.getElementById('statTotalDay').textContent = dates.length;
+      document.getElementById('statTotalSpend').textContent = formatMoney(totalSpend);
+      document.getElementById('statTotalSave').textContent = formatMoney(totalSave);
+    }
+
+    // ================= 交互逻辑 =================
+    document.getElementById('addExpenseBtn').addEventListener('click', () => {
+      const amount = parseFloat(document.getElementById('expAmount').value);
+      const category = document.getElementById('expCategory').value;
+      const note = document.getElementById('expNote').value.trim();
+      const date = document.getElementById('expDate').value || todayStr();
+      if (!amount || amount <= 0) { showToast('请输入有效金额', 'warning'); return; }
+      addExpense({ amount, category, note, date, type: 'manual' });
+      document.getElementById('expAmount').value = '';
+      document.getElementById('expNote').value = '';
+      showToast('记账成功');
+    });
+
+    function addExpense({ amount, category, note, date, type = 'manual' }) {
+      state.expenses.push({
+        id: 'exp_' + Date.now() + '_' + Math.random().toString(36).slice(2,6),
+        amount: Number(amount),
+        category: category || '其他',
+        note: note || category,
+        date,
+        type,
+        createdAt: Date.now()
+      });
+      saveState();
+      renderAll();
+      const today = todayStr();
+      if (date === today) {
+        const stats = getDayStats(today);
+        if (state.settings.alertEach) showToast(`已记账，今日剩余 ${formatMoney(stats.remain)}`, stats.remain < 0 ? 'danger' : 'success');
+        if (state.settings.alertOver && stats.remain < 0) {
+          setTimeout(() => showToast('⚠️ 今日已超支！', 'danger'), 900);
+        } else if (state.settings.alertLow && stats.percent >= 80 && stats.remain >= 0) {
+          setTimeout(() => showToast('🔔 预算已用 80% 以上', 'warning'), 900);
+        }
+      }
+    }
+
+    window.deleteExpense = function(id) {
+      if (!confirm('确定删除这条记录？')) return;
+      state.expenses = state.expenses.filter(e => e.id !== id);
+      saveState();
+      renderAll();
+      showToast('已删除');
+    };
+
+    window.editExpense = function(id) {
+      const item = state.expenses.find(e => e.id === id);
+      if (!item) return;
+      const newAmount = prompt('修改金额（元）：', item.amount);
+      if (newAmount === null) return;
+      const num = parseFloat(newAmount);
+      if (!num || num <= 0) { showToast('金额无效', 'warning'); return; }
+      const newNote = prompt('修改备注：', item.note);
+      item.amount = num;
+      if (newNote !== null) item.note = newNote;
+      saveState();
+      renderAll();
+      showToast('已更新');
+    };
+
+    document.getElementById('saveBudgetBtn').addEventListener('click', () => {
+      const budget = parseFloat(document.getElementById('dailyBudget').value);
+      const subway = parseFloat(document.getElementById('subwayCost').value);
+      if (!budget || budget <= 0) { showToast('请输入每日预算', 'warning'); return; }
+      if (!subway || subway < 0) { showToast('地铁费用无效', 'warning'); return; }
+      state.budget = budget;
+      state.subwayCost = subway;
+      // 如果今天已有固定地铁记录，更新金额
+      const today = todayStr();
+      const subwayItem = state.expenses.find(e => e.date === today && e.type === 'fixed');
+      if (subwayItem) subwayItem.amount = subway;
+      saveState();
+      renderAll();
+      showToast('预算设置已保存');
+    });
+
+    ['alertLow','alertOver','alertEach'].forEach(id => {
+      document.getElementById(id).addEventListener('click', function() {
+        state.settings[id] = !state.settings[id];
+        this.classList.toggle('on', state.settings[id]);
+        saveState();
+      });
+    });
+
+    // SMS 解析
+    document.getElementById('parseSmsBtn').addEventListener('click', () => {
+      const text = document.getElementById('smsText').value.trim();
+      if (!text) { showToast('请粘贴短信内容', 'warning'); return; }
+      const result = parseBankSms(text);
+      if (!result.amount) {
+        showToast('未识别到支出金额，请手动记账', 'warning');
+        return;
+      }
+      addExpense({
+        amount: result.amount,
+        category: result.category || '其他',
+        note: result.note || '短信自动记账',
+        date: result.date || todayStr(),
+        type: 'auto'
+      });
+      document.getElementById('smsText').value = '';
+      showToast(`自动记账：${formatMoney(result.amount)}`);
+    });
+
+    function parseBankSms(text) {
+      const result = { amount: null, date: null, category: '其他', note: '短信自动记账' };
+      // 金额匹配：支持 35.00元 / ¥35 / 人民币35.00 / 35.00 CNY
+      const amountRegex = /(?:支出|消费|扣款|转出|人民币|RMB|￥|¥)\s*([0-9,]+(?:\.[0-9]{1,2})?)\s*(?:元|CNY)?/;
+      const m = text.match(amountRegex);
+      if (m) result.amount = parseFloat(m[1].replace(/,/g, ''));
+      // 如果上面没匹配到，尝试通用金额
+      if (!result.amount) {
+        const alt = text.match(/(\d+(?:\.\d{1,2})?)\s*元/);
+        if (alt) result.amount = parseFloat(alt[1]);
+      }
+      // 日期匹配：08月18日 / 8月18日 / 2026-08-18 / 08/18
+      const dateRegex = /(\d{2,4})?[-/年]?(\d{1,2})[月/-](\d{1,2})日?/;
+      const dm = text.match(dateRegex);
+      if (dm) {
+        const year = dm[1] ? (dm[1].length === 2 ? '20' + dm[1] : dm[1]) : new Date().getFullYear();
+        const month = dm[2].padStart(2, '0');
+        const day = dm[3].padStart(2, '0');
+        result.date = `${year}-${month}-${day}`;
+      }
+      // 分类关键词
+      if (/地铁|公交|滴滴|打车|交通|出行|铁路|12306|携程|飞猪/.test(text)) result.category = '交通';
+      else if (/美团|饿了么|餐饮|食堂|餐厅|咖啡|奶茶|肯德基|麦当劳|超市生鲜/.test(text)) result.category = '餐饮';
+      else if (/淘宝|京东|拼多多|天猫|苏宁|商场|便利店|超市/.test(text)) result.category = '购物';
+      else if (/电影|视频|会员|游戏|KTV|娱乐|爱奇艺|腾讯|网易云/.test(text)) result.category = '娱乐';
+      else if (/水费|电费|燃气|话费|宽带|物业|日用|药品|医院/.test(text)) result.category = '日用';
+      return result;
+    }
+
+    // 结算
+    document.getElementById('doSettleBtn').addEventListener('click', () => {
+      const date = document.getElementById('settleDate').value || todayStr();
+      const stats = getDayStats(date);
+      const note = document.getElementById('settleNote').value.trim();
+      // 去重：同一天只保留最后一次结算
+      state.settlements = state.settlements.filter(s => s.date !== date);
+      state.settlements.push({
+        date,
+        budget: stats.budget,
+        spent: stats.spent,
+        saved: stats.remain,
+        note,
+        settledAt: Date.now()
+      });
+      saveState();
+      renderAll();
+      document.getElementById('settleNote').value = '';
+      showToast(`${date} 结算完成，结余 ${formatMoney(stats.remain)}`);
+    });
+
+    // 导出/导入
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `accounting_backup_${todayStr()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('备份已导出');
+    });
+
+    document.getElementById('importBtn').addEventListener('click', () => {
+      document.getElementById('importFile').click();
+    });
+    document.getElementById('importFile').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (data.budget !== undefined && Array.isArray(data.expenses)) {
+            state = data;
+            saveState();
+            renderAll();
+            showToast('备份已恢复');
+          } else {
+            showToast('备份文件格式不正确', 'warning');
+          }
+        } catch (err) {
+          showToast('解析失败：' + err.message, 'warning');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // 初始化日期输入默认值
+    document.getElementById('expDate').value = todayStr();
+    document.getElementById('settleDate').value = todayStr();
+
+    // 启动
+    if (isAndroid) {
+      document.body.classList.add('android-mode');
+      // Android 端由原生悬浮窗负责显示余额，默认直接打开主面板
+      openPanel();
+    }
+    ensureSubwayForToday();
+    renderAll();
+
+    // 定时刷新（处理跨天）
+    setInterval(() => {
+      const before = state.lastSubwayDate;
+      ensureSubwayForToday();
+      if (before !== state.lastSubwayDate) renderAll();
+    }, 60000);
+  </script>
+</body>
+</html>

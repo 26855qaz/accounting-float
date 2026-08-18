@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/floatingRoot"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content">
+
+    <!-- 折叠状态：只显示一个小圆按钮 -->
+    <ImageView
+        android:id="@+id/floatingButton"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@drawable/floating_button_bg"
+        android:contentDescription="@string/floating_button_desc"
+        android:padding="12dp"
+        android:src="@drawable/ic_wallet"
+        android:visibility="visible" />
+
+    <!-- 展开状态：显示余额面板 -->
+    <LinearLayout
+        android:id="@+id/expandedPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/floating_bg"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/today_remain"
+            android:textColor="#64748b"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvBalance"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="¥0.00"
+            android:textColor="#1e293b"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="160dp"
+            android:layout_height="6dp"
+            android:layout_marginTop="10dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/progress_drawable" />
+
+        <TextView
+            android:id="@+id/tvHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/tap_to_open"
+            android:textColor="#94a3b8"
+            android:textSize="11sp" />
+    </LinearLayout>
+</FrameLayout>
